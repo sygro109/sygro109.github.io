@@ -517,6 +517,7 @@ textarea.inp{resize:vertical;min-height:80px}
           <textarea class="inp inp-full" id="cp-body-inp" maxlength="500" placeholder="자세한 내용을 적어주세요..." rows="3"></textarea>
           <div class="char-count"><span id="cp-count">0</span>/500</div>
           <input class="inp inp-full" id="cp-password" type="password" maxlength="20" placeholder="비밀번호 (수정·삭제 시 필요)" required>
+          <div style="font-size:.78rem;color:var(--sub);margin:-2px 0 2px;line-height:1.4">💡 익명으로 등록되며, 비밀번호를 입력하면 나중에 수정·삭제할 수 있어요.</div>
           <div class="form-row">
             <button class="btn" id="cp-submit">📢 접수하기</button>
             <button type="button" class="btn btn-ghost" id="cp-cancel" hidden>취소</button>
@@ -543,6 +544,7 @@ textarea.inp{resize:vertical;min-height:80px}
           <button class="chip on" data-sort="recent">🕒 최신순</button>
           <button class="chip" data-sort="sympathy">❤️ 공감순</button>
         </div>
+        <input class="inp inp-full" id="cp-search" maxlength="60" placeholder="🔍 제목·내용 검색" style="margin-bottom:14px">
         <div class="cp-grid" id="cp-list"><div class="cp-loading">불러오는 중...</div></div>
       </div>
     </section>
@@ -576,6 +578,7 @@ textarea.inp{resize:vertical;min-height:80px}
           <div class="card-title"><span class="ct-icon">✅</span>할 일 목록</div>
           <div id="sel-date-bar" style="display:none"></div>
           <div class="chips" id="fchips"></div>
+          <div style="margin-bottom:12px"><select class="inp" id="owner-filter" style="width:100%"><option value="">👥 전체 담당자</option></select></div>
           <div id="tlist"></div>
         </div>
 
@@ -649,6 +652,7 @@ textarea.inp{resize:vertical;min-height:80px}
           </div>
           <textarea class="inp inp-full" id="gb-msg" maxlength="300" placeholder="방명록을 남겨주세요 😊" rows="3" required></textarea>
           <div class="char-count"><span id="gb-count">0</span>/300</div>
+          <div style="font-size:.78rem;color:var(--sub);margin:2px 0;line-height:1.4">💡 비밀번호를 입력하면 나중에 이 방명록을 삭제할 수 있어요.</div>
           <div class="form-row">
             <button class="btn" id="gb-submit">남기기</button>
           </div>
@@ -875,9 +879,11 @@ function tDel(id){
 
 /* 필터 칩 */
 let fil="";
+let ownerFil=""; // 담당자 필터 (빈 문자열이면 전체)
 $("fchips").innerHTML=[["","전체"],["todo","할 일"],["doing","진행 중"],["done","완료"]]
   .map(([v,l])=>`<button class="chip" data-f="${v}">${l}</button>`).join("");
 $("fchips").onclick=e=>{const b=e.target.closest("button");if(b&&b.dataset.f!==undefined){fil=b.dataset.f;render()}};
+$("owner-filter").addEventListener("change",e=>{ownerFil=e.target.value;render()});
 
 const dBadge=t=>{
   if(t.status==="done")return`<span class="chip chip-green">완료</span>`;
@@ -1133,6 +1139,13 @@ function render(){
 
   /* 할 일 목록 */
   document.querySelectorAll("#fchips button").forEach(b=>b.classList.toggle("on",b.dataset.f===fil));
+  /* 담당자 필터 드롭다운 옵션 — 실제 할 일에 등장하는 담당자로 채움 */
+  const ownerList=[...new Set(tasks.map(t=>t.owner).filter(Boolean))].sort();
+  const ofEl=$("owner-filter");
+  if(ofEl){
+    if(ownerFil && !ownerList.includes(ownerFil)) ownerFil="";
+    ofEl.innerHTML=`<option value="">👥 전체 담당자</option>`+ownerList.map(n=>`<option value="${esc(n)}"${n===ownerFil?" selected":""}>${esc(n)}</option>`).join("");
+  }
   /* 선택 날짜 안내 바 */
   const sb_=$("sel-date-bar");
   if(selDate){
@@ -1148,6 +1161,7 @@ function render(){
   const rows=tasks
     .filter(t=>!fil||t.status===fil)
     .filter(t=>!selDate||t.due===selDate)
+    .filter(t=>!ownerFil||t.owner===ownerFil)
     .sort((a,b)=>(a.status==="done")-(b.status==="done")||a.due.localeCompare(b.due));
   $("tlist").innerHTML=rows.length
     ?rows.map(t=>`<div class="task-item ${t.status}">
@@ -1332,11 +1346,27 @@ async function cpLoad(){
       data.forEach(r=>{ r.comment_count = cnt[r.id]||0; });
     }
   }catch(e){}
-  $("cp-list").innerHTML = data.map(r => cpCardHTML(r, liked)).join("");
+  /* 키워드 검색 — 제목·내용에서 대소문자 무시하고 필터 */
+  const kw = ($("cp-search")?.value || "").trim().toLowerCase();
+  let shown = data;
+  if(kw){
+    shown = data.filter(r =>
+      (r.title||"").toLowerCase().includes(kw) ||
+      (r.body||"").toLowerCase().includes(kw)
+    );
+  }
+  if(kw && !shown.length){
+    $("cp-list").innerHTML = `<div class="cp-empty">🔍 '${esc(kw)}'에 해당하는 불편사항이 없어요.</div>`;
+  } else {
+    $("cp-list").innerHTML = shown.map(r => cpCardHTML(r, liked)).join("");
+  }
   const b = $("badge-complaints");
   const pending = data.filter(r=>r.status==="pending").length;
   if(b){ b.textContent=pending; b.style.display=pending?"":"none"; }
 }
+
+/* 검색창 입력 시 목록 다시 거르기 */
+$("cp-search")?.addEventListener("input", () => cpLoad());
 
 /* 접수 / 수정하기 */
 let cpEditId = null; // 수정 중인 불편사항 id
@@ -1412,9 +1442,11 @@ async function cpDel(id){
   const pw_hash = await hashPw(pw);
   const {data:row} = await sb.from("complaints").select("pw_hash").eq("id",id).single();
   if(!row || row.pw_hash !== pw_hash){ toast("비밀번호가 틀렸어요"); return; }
-  const {error} = await sb.from("complaints").delete().eq("id",id);
+  /* delete 후 실제로 삭제된 행을 돌려받아 검증 — RLS로 막혀 0건 삭제돼도 가짜 성공이 뜨지 않게 함 */
+  const {data:deleted, error} = await sb.from("complaints").delete().eq("id",id).select();
   if(error){ toast("삭제 실패: "+error.message); return; }
-  toast("삭제됐어요 �️");
+  if(!deleted || deleted.length===0){ toast("삭제 권한이 없어요 (서버 정책 확인 필요)"); return; }
+  toast("삭제됐어요 🗑️");
   cpLoad();
 }
 
